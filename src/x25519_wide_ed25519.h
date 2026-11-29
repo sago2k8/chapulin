@@ -11,7 +11,11 @@
 #ifndef CH_X25519_WIDE_ED25519_H
 #define CH_X25519_WIDE_ED25519_H
 
-#if defined(CH_DNSSEC) || defined(CH_JWS)
+// TRUST=webpki verifies Ed25519 certificate signatures in a host object
+// alone: the condition below is webpki.h's CH_WEBPKI_ED25519, spelled out
+// because this header does not include webpki.h, and webpki_sigalg.c
+// refuses to compile where the two disagree.
+#if defined(CH_DNSSEC) || defined(CH_JWS) || (defined(CH_TRUST_WEBPKI) && defined(CH_CPU_RUNTIME))
 
 #include <string.h>
 
@@ -305,6 +309,6 @@ int ed25519_verify_hram(const uint8_t key[32], const uint8_t hram[64], const uin
     return ct_memeq_public(r, sig, X25519_LEN) != 0;
 }
 
-#endif // CH_DNSSEC || CH_JWS
+#endif // CH_DNSSEC || CH_JWS || (CH_TRUST_WEBPKI && CH_CPU_RUNTIME)
 
 #endif

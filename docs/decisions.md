@@ -77,6 +77,14 @@ does nothing more.
    and docs/webpki.md says why Ed25519 stays out of the public chain
    too.
 
+   Entry 253 narrows this to the device modes and to the leaf key. A
+   `TRUST=webpki` host object verifies an Ed25519 certificate signature
+   and takes an Ed25519 CA key, because a private cluster CA signs with
+   one and the PSK that covers endpoints we control does not cover an
+   endpoint someone else runs. It offers no ed25519 CertificateVerify
+   scheme, so a server's own Ed25519 key stays refused, and no device
+   object carries the verifier.
+
 11. **Rejection sampling reads a fixed 1536-byte XOF budget per
     polynomial.** FIPS 203's SampleNTT reads an unbounded SHAKE128
     stream; `mlk_sample_ntt` stops after `MLK_SAMPLE_GROUPS` (512)
@@ -20429,3 +20437,45 @@ does nothing more.
     - **Not built.** SHA-1, which `dnssec.h` keeps for DS digests alone. A stream of SHA3-256 or
       SHA3-512: `sha3.c`'s stream pads with SHAKE's suffix, and the axis adds no Keccak code. A
       stream of HMAC. SHA-224, SHA-512/256, HMAC over SHA-3, and a PRK longer than HashLen.
+
+253. **TRUST=webpki admits id-Ed25519 for a CA's key and a certificate's signature, in a host
+    object.** Entry 17 and docs/webpki.md refused Ed25519 because no public CA issues it for
+    TLS server authentication. That stays true, but a private cluster CA does: Agent
+    Substrate's `servicedns.podcert.ate.dev/identity` signer, which a Kubernetes
+    ClusterTrustBundle publishes, signs each Service's P-256 serving certificate with an
+    Ed25519 key. A host client that trusts that bundle as its anchor could not reach the
+    Service at all, and an SPKI pin did not help, because the certificate reader refused the
+    signature algorithm before the pin was read.
+
+    - **What is admitted.** `id-Ed25519` (1.3.101.112) with its parameters absent (RFC 8410
+      §3), byte-compared as the other four algorithms are: `30 05 06 03 2b 65 70`, both as the
+      signature AlgorithmIdentifier (`webpki_sigalg.c`) and as a SubjectPublicKeyInfo
+      algorithm whose BIT STRING holds exactly 32 bytes (`webpki_spki.c`). An Ed25519 key may
+      be an anchor's or an issuer's.
+    - **How it verifies.** PureEdDSA over the signed bytes, the re-emitted TBSCertificate header
+      then the TBS (RFC 8410 §6): the SHA-512 of R, A and those bytes is `hram`, which
+      `ed25519_verify_hram` takes whole, with every refusal it already states (entry 227). The
+      signature must be 64 bytes, and the signer's key an Ed25519 key of 32.
+    - **Where.** A host object alone (`CH_WEBPKI_ED25519`, TRUST=webpki with CH_CPU_RUNTIME):
+      the verifier runs on `x25519_wide.c`'s field, which only a host object compiles. A device
+      webpki object refuses id-Ed25519 as before.
+    - **What is not admitted.** An Ed25519 *leaf* key. The hello offers no ed25519
+      CertificateVerify scheme, so `leaf_scheme` names none for it and CertificateVerify fails
+      closed: illegal_parameter for any of the three schemes the build accepts, and
+      handshake_failure for ed25519 itself, which the parser refuses as a scheme the hello never
+      offered. Ed448 and parameters on id-Ed25519 stay refused.
+    - **What it amends.** Entry 10's "No Ed25519" now holds for the device modes and for the
+      leaf key, and entry 10 says so.
+    - **The checks.** `test/webpki_ed25519_test.c` over the chain
+      `test/gen_webpki_ed25519_vectors.py` mints with openssl and checks with `openssl verify`:
+      a self-signed root, an intermediate and a P-256 leaf with an empty subject and a critical
+      subjectAltName, the shape the servicedns signer issues. It flips every TBS byte and every
+      signature byte, cuts and pads the signature, swaps the signer and the algorithm, and
+      refuses the SPKI and AlgorithmIdentifier variants above.
+
+    Rejected:
+
+    - **A pin that skips the certificate reader.** It would accept a certificate this mode
+      cannot parse, and a servicedns certificate rotates daily, so a pin is no configuration.
+    - **The device modes.** They pin one algorithm per object, and no device needs this.
+

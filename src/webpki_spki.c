@@ -1,5 +1,6 @@
 // subjectPublicKeyInfo for the TRUST=webpki chain verifier: the three
-// public-key algorithms a public chain carries, each AlgorithmIdentifier
+// public-key algorithms a public chain carries, and Ed25519 in a host
+// object (CH_WEBPKI_ED25519), each AlgorithmIdentifier
 // byte-compared against its one canonical encoding. x509_der.c reads
 // the build's one pinned algorithm for the device modes; this file
 // carries its own three tables because a public chain mixes them.
@@ -25,6 +26,12 @@ static const uint8_t algid_p256[] = {0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48,
 // §2.1.1).
 static const uint8_t algid_p384[] = {0x30, 0x10, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d,
                                      0x02, 0x01, 0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x22};
+#ifdef CH_WEBPKI_ED25519
+// id-Ed25519, parameters absent (RFC 8410 §3).
+static const uint8_t algid_ed25519[] = {0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70};
+// The public key is the 32-byte encoding of A (RFC 8410 §4, RFC 8032 §5.1.5).
+#define ED25519_KEY_LEN 32
+#endif
 // publicExponent: 65537 and nothing else.
 static const uint8_t rsa_exponent[] = {0x02, 0x03, 0x01, 0x00, 0x01};
 
@@ -35,10 +42,19 @@ typedef struct {
     size_t der_len;
 } key_algorithm;
 
+// The table's id-Ed25519 row, or nothing outside a host object, named so
+// the #ifdef stays out of the initializer (tools/semgrep-parse.py).
+#ifdef CH_WEBPKI_ED25519
+#define KEY_ALGORITHM_ED25519 {WEBPKI_KEY_ED25519, algid_ed25519, sizeof algid_ed25519},
+#else
+#define KEY_ALGORITHM_ED25519
+#endif
+
 static const key_algorithm key_algorithms[] = {
     {WEBPKI_KEY_RSA,  algid_rsa,  sizeof algid_rsa },
     {WEBPKI_KEY_P256, algid_p256, sizeof algid_p256},
     {WEBPKI_KEY_P384, algid_p384, sizeof algid_p384},
+    KEY_ALGORITHM_ED25519
 };
 #define KEY_ALGORITHM_COUNT (sizeof key_algorithms / sizeof key_algorithms[0])
 
@@ -170,5 +186,18 @@ int webpki_read_spki(rbuf *r, webpki_spki *out) {
     if (alg == WEBPKI_KEY_P256) {
         return read_ec_point(bits, bits_len, WEBPKI_KEY_P256, P256_COORDINATE_LEN, out);
     }
+#ifdef CH_WEBPKI_ED25519
+    if (alg == WEBPKI_KEY_ED25519) {
+        // Whether the encoding names a point is ed25519_verify_hram's
+        // check, as the curve check is the ECDSA verifiers'.
+        if (bits_len != ED25519_KEY_LEN) {
+            return 0;
+        }
+        out->alg = WEBPKI_KEY_ED25519;
+        out->key = bits;
+        out->key_len = ED25519_KEY_LEN;
+        return 1;
+    }
+#endif
     return read_ec_point(bits, bits_len, WEBPKI_KEY_P384, P384_COORDINATE_LEN, out);
 }

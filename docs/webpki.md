@@ -85,6 +85,7 @@ Chain signatures, all of which the captures show in use:
 | `sha384WithRSAEncryption`, PKCS#1 v1.5 | issued, though absent from the captures |
 | `ecdsa-with-SHA256` | the R2 leaf |
 | `ecdsa-with-SHA384` | the Let's Encrypt links, the GTS root links |
+| `id-Ed25519` (host object) | no public chain; a private cluster CA such as Agent Substrate's servicedns signer (`docs/decisions.md` 253) |
 
 Public keys: RSA 2048, 3072 and 4096 bit moduli, and ECDSA P-256 and P-384.
 An RSA `publicExponent` must be 65537: `webpki_spki.c` compares its DER
@@ -122,7 +123,10 @@ a webpki object, the way `sha3.[ch]` is packaged only where ML-KEM is: under
 - **An RSA `publicExponent` other than 65537.** Every captured RSA key
   carries 65537, and one admitted encoding keeps the reader a byte compare.
 - **P-521, brainpool, and every other curve.** Two curves cover the captures.
-- **Ed25519.** No public CA issues it for TLS server authentication.
+- **Ed25519 outside a host object, and as a leaf key.** No public CA issues it for
+  TLS server authentication. A host object admits it for a CA's key and a certificate's
+  signature, for a private cluster CA (`docs/decisions.md` 253); a leaf's own Ed25519 key
+  fails CertificateVerify, which offers no ed25519 scheme.
 
 ## Key exchange
 
