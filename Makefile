@@ -4812,6 +4812,19 @@ WEBPKI_CERT_SRC := src/webpki_cert.c src/webpki_ext.c src/webpki_time.c $(WEBPKI
 bin/webpki_cert_test: test/webpki_cert_test.c $(WEBPKI_CERT_SRC) $(HDRS) $(TESTH)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(RSA_WIDE_DEF) -Isrc -Iinclude/chapulin -Iinclude -I. -o $@ test/webpki_cert_test.c $(WEBPKI_CERT_SRC)
+# id-Ed25519 certificate signatures and keys, a host object's alone
+# (webpki.h's CH_WEBPKI_ED25519): a private CA's chain that
+# test/gen_webpki_ed25519_vectors.py mints, through the certificate parser
+# and webpki_verify on x25519_wide.c's Ed25519 verifier, as bin/dnssec_test
+# links it.
+WEBPKI_ED25519_TEST_SRCS := src/webpki_cert.c src/webpki_ext.c src/webpki_time.c src/webpki_sigalg.c $(WEBPKI_SPKI_SRC) \
+                            src/rsa_pkcs1.c src/rsa.c $(RSA_EQUIV_TEST_SRCS) src/p256.c $(P256_WIDE_SRCS) \
+                            src/p256_scalar.c src/p256_field.c src/p256_point.c src/sha256.c src/sha512.c \
+                            src/sha512_compress_blocks.c src/x25519_wide.c src/p384.c src/p384_field.c $(P384_WIDE_SRCS)
+bin/webpki_ed25519_test: test/webpki_ed25519_test.c test/webpki_ed25519_vectors.h $(WEBPKI_ED25519_TEST_SRCS) $(HDRS) $(TESTH)
+	@mkdir -p bin
+	$(CC) $(HOST_CFLAGS) -DCH_CPU_RUNTIME -DCH_TRUST_WEBPKI $(RSA_WIDE_DEF) -Isrc -Iinclude/chapulin -Iinclude -I. -Itest -o $@ \
+	  test/webpki_ed25519_test.c $(sort $(WEBPKI_ED25519_TEST_SRCS))
 # The TRUST=webpki chain walk: the corpus and the captures through
 # webpki_verify_chain, plus the lists that test reframes to reach the
 # bounds. It builds with -DCH_TRUST_WEBPKI rather than RSA_WIDE_DEF,
@@ -5296,7 +5309,7 @@ HOST_BINS := $(if $(HOST_TARGET),bin/tcp_blocking_loop_host bin/tcp_nonblocking_
                                  bin/rsa_equiv_test bin/rsa_equiv_test_compare bin/rsa_equiv_test_sum \
                                  bin/rsa_equiv_test_blocks \
                                  bin/rsa_mont64_adx_test \
-                                 bin/rsa_exp_test bin/dnssec_test bin/jws_test bin/jws_sign_test bin/scram_test \
+                                 bin/rsa_exp_test bin/dnssec_test bin/webpki_ed25519_test bin/jws_test bin/jws_sign_test bin/scram_test \
                                  bin/hash_test bin/hash_dispatch_test \
                                  bin/rsa_blocks_equiv_test bin/rsa_addcarry_equiv_test \
                                  bin/rsa_ifma_model_test bin/rsa_ifma_model_test_384 \

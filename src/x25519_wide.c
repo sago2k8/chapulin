@@ -468,8 +468,9 @@ void x25519_wide_ladder(uint8_t out[X25519_LEN], const uint8_t clamped[X25519_LE
 // this field.
 #include "x25519_wide_edwards.h"
 
-// Ed25519 verification on the same points, for DNSSEC algorithm 15 and
-// for a JWS under EdDSA (ed25519_verify.h), under CH_DNSSEC or CH_JWS.
+// Ed25519 verification on the same points, for DNSSEC algorithm 15, for
+// a JWS under EdDSA and for a certificate signature (ed25519_verify.h),
+// under CH_DNSSEC, CH_JWS or CH_WEBPKI_ED25519.
 #include "x25519_wide_ed25519.h"
 
 // Ed25519 signing on the same points and the same table, for ch_jws_sign's

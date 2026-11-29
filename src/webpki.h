@@ -56,14 +56,26 @@ _Static_assert(CH_WEBPKI_LEAF_PIN_CERT_MAX == 0x4000 - 1 - 3 - 3 - 2,
                "one entry at CH_WEBPKI_LEAF_PIN_CERT_MAX fills a 0x4000-byte message body");
 
 // Public-key algorithm of a decoded SubjectPublicKeyInfo.
-#define WEBPKI_KEY_RSA 1  // rsaEncryption, exponent 65537
-#define WEBPKI_KEY_P256 2 // id-ecPublicKey, prime256v1
-#define WEBPKI_KEY_P384 3 // id-ecPublicKey, secp384r1
+#define WEBPKI_KEY_RSA 1     // rsaEncryption, exponent 65537
+#define WEBPKI_KEY_P256 2    // id-ecPublicKey, prime256v1
+#define WEBPKI_KEY_P384 3    // id-ecPublicKey, secp384r1
+#define WEBPKI_KEY_ED25519 4 // id-Ed25519 (RFC 8410), a host object alone
+
+// Ed25519 certificate signatures and keys (RFC 8410), in a host object
+// alone: ed25519_verify.h's verifier runs on x25519_wide.c's field, which
+// only a host object compiles. No public CA issues Ed25519, but a private
+// cluster CA does (Agent Substrate's servicedns signer), so the mode admits
+// it as a CA's key and a certificate's signature. A leaf's own Ed25519 key
+// is refused at CertificateVerify (handshake_auth.c), which offers no
+// ed25519 scheme.
+#if defined(CH_TRUST_WEBPKI) && defined(CH_CPU_RUNTIME)
+#define CH_WEBPKI_ED25519 1
+#endif
 
 // A decoded public key: a pointer into the caller's buffer, valid
 // until that buffer is reused. RSA: the modulus value bytes, 256 to
 // CH_RSA_MODULUS_MAX in steps of 8, odd. P-256: X||Y, 64 bytes.
-// P-384: X||Y, 96 bytes.
+// P-384: X||Y, 96 bytes. Ed25519: the 32-byte encoding of A.
 typedef struct {
     uint8_t alg;
     const uint8_t *key;
@@ -76,6 +88,7 @@ typedef struct {
 #define WEBPKI_SIG_RSA_SHA384 2   // sha384WithRSAEncryption, PKCS#1 v1.5
 #define WEBPKI_SIG_ECDSA_SHA256 3 // ecdsa-with-SHA256
 #define WEBPKI_SIG_ECDSA_SHA384 4 // ecdsa-with-SHA384
+#define WEBPKI_SIG_ED25519 5 // id-Ed25519, PureEdDSA over the TBS (RFC 8410 §6); CH_WEBPKI_ED25519
 
 // Which recognized extensions a certificate carried, as bits in
 // webpki_cert.seen. A duplicate of any of them is refused.

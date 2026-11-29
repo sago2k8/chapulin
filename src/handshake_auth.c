@@ -94,6 +94,13 @@ size_t hsa_signed_content(const uint8_t *hash, size_t hash_len,
 // RSA-PSS for an RSA key, so each of the three key families the mode
 // admits names exactly one of the three schemes the build accepts.
 static uint16_t leaf_scheme(uint8_t alg) {
+#ifdef CH_WEBPKI_ED25519
+    if (alg == WEBPKI_KEY_ED25519) {
+        // An Ed25519 key may sign a chain, but the hello offers no
+        // ed25519 CertificateVerify scheme, so no scheme matches it.
+        return 0;
+    }
+#endif
     if (alg == WEBPKI_KEY_P256) {
         return SIGALG_ECDSA_P256_SHA256;
     }

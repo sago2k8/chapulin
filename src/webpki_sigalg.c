@@ -1,5 +1,6 @@
 // Certificate signature algorithms for the TRUST=webpki chain verifier:
-// the four AlgorithmIdentifiers a public CA writes, each byte-compared
+// the four AlgorithmIdentifiers a public CA writes, and id-Ed25519 in a
+// host object for a private CA (CH_WEBPKI_ED25519), each byte-compared
 // against its one canonical encoding, and the verify that hashes a
 // certificate's signed bytes and hands them to the verifier the
 // signer's key names. Contract in webpki.h; the algorithm list and the
@@ -17,6 +18,14 @@
 #include "sha256.h"
 #include "sha512.h"
 #include "x509_der.h"
+#ifdef CH_WEBPKI_ED25519
+#include "ed25519_verify.h"
+// x25519_wide_ed25519.h compiles the verifier under this condition, spelled
+// out there; a CH_WEBPKI_ED25519 that drifted from it would link to nothing.
+#if !(defined(CH_TRUST_WEBPKI) && defined(CH_CPU_RUNTIME))
+#error "CH_WEBPKI_ED25519 is TRUST=webpki in a host object, the build x25519_wide_ed25519.h serves"
+#endif
+#endif
 
 // sha256WithRSAEncryption, NULL parameters (RFC 4055 §5).
 static const uint8_t sigalg_rsa_sha256[] = {0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86,
@@ -31,6 +40,14 @@ static const uint8_t sigalg_ecdsa_sha256[] = {0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86
 static const uint8_t sigalg_ecdsa_sha384[] = {0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86,
                                               0x48, 0xce, 0x3d, 0x04, 0x03, 0x03};
 
+#ifdef CH_WEBPKI_ED25519
+// id-Ed25519, parameters absent (RFC 8410 §3), and its signature: R then
+// S, 32 bytes each (RFC 8032 §5.1.6).
+static const uint8_t sigalg_ed25519[] = {0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70};
+#define ED25519_KEY_LEN 32
+#define ED25519_SIG_LEN 64
+#endif
+
 // One admitted AlgorithmIdentifier and the WEBPKI_SIG_* value it names.
 typedef struct {
     uint8_t sigalg;
@@ -38,11 +55,21 @@ typedef struct {
     size_t der_len;
 } signature_algorithm;
 
+// The table's id-Ed25519 row, or nothing outside a host object. The #ifdef
+// sits on this name rather than inside the initializer, which Semgrep
+// would parse only in part (tools/semgrep-parse.py).
+#ifdef CH_WEBPKI_ED25519
+#define SIGNATURE_ALGORITHM_ED25519 {WEBPKI_SIG_ED25519, sigalg_ed25519, sizeof sigalg_ed25519},
+#else
+#define SIGNATURE_ALGORITHM_ED25519
+#endif
+
 static const signature_algorithm signature_algorithms[] = {
     {WEBPKI_SIG_RSA_SHA256,   sigalg_rsa_sha256,   sizeof sigalg_rsa_sha256  },
     {WEBPKI_SIG_RSA_SHA384,   sigalg_rsa_sha384,   sizeof sigalg_rsa_sha384  },
     {WEBPKI_SIG_ECDSA_SHA256, sigalg_ecdsa_sha256, sizeof sigalg_ecdsa_sha256},
     {WEBPKI_SIG_ECDSA_SHA384, sigalg_ecdsa_sha384, sizeof sigalg_ecdsa_sha384},
+    SIGNATURE_ALGORITHM_ED25519
 };
 #define SIGNATURE_ALGORITHM_COUNT (sizeof signature_algorithms / sizeof signature_algorithms[0])
 
@@ -87,6 +114,11 @@ static int signer_matches_sigalg(uint8_t sigalg, const webpki_spki *signer) {
         return (signer->alg == WEBPKI_KEY_P256 && signer->key_len == P256_PUB_LEN) ||
                (signer->alg == WEBPKI_KEY_P384 && signer->key_len == (size_t)P384_PUB_LEN);
     }
+#ifdef CH_WEBPKI_ED25519
+    if (sigalg == WEBPKI_SIG_ED25519) {
+        return signer->alg == WEBPKI_KEY_ED25519 && signer->key_len == ED25519_KEY_LEN;
+    }
+#endif
     return 0;
 }
 
@@ -125,6 +157,29 @@ static void p384_message_hash(const uint8_t *digest, size_t digest_len,
     wb_bytes(&writer, digest, digest_len);
 }
 
+#ifdef CH_WEBPKI_ED25519
+// PureEdDSA over the signed bytes, the re-emitted TBSCertificate header
+// then cert->tbs (RFC 8410 §6): hram is the SHA-512 of R, A and those
+// bytes (RFC 8032 §5.1.7 step 2), which ed25519_verify_hram takes whole.
+// The caller has checked the signer's family and the TBS cap.
+static int verify_ed25519(const webpki_cert *cert, const webpki_spki *signer) {
+    if (cert->sig_len != ED25519_SIG_LEN) {
+        return 0;
+    }
+    uint8_t header[4];
+    size_t header_len = x509_emit_header(TAG_SEQUENCE, cert->tbs_len, header);
+    uint8_t hram[SHA512_LEN];
+    sha512 hash;
+    sha512_init(&hash);
+    sha512_update(&hash, cert->sig, ED25519_KEY_LEN);   // R
+    sha512_update(&hash, signer->key, ED25519_KEY_LEN); // A
+    sha512_update(&hash, header, header_len);
+    sha512_update(&hash, cert->tbs, cert->tbs_len);
+    sha512_final(&hash, hram);
+    return ed25519_verify_hram(signer->key, hram, cert->sig);
+}
+#endif
+
 int webpki_verify(uint32_t cpu, const webpki_cert *cert, const webpki_spki *signer) {
     (void)cpu; // a device object's verifiers take no description of the CPU (rsa_pkcs1.h, p256.h)
     // x509_emit_header writes at most two length octets, and no parsed
@@ -132,6 +187,11 @@ int webpki_verify(uint32_t cpu, const webpki_cert *cert, const webpki_spki *sign
     if (!signer_matches_sigalg(cert->sigalg, signer) || cert->tbs_len > CH_WEBPKI_CERT_MAX) {
         return 0;
     }
+#ifdef CH_WEBPKI_ED25519
+    if (cert->sigalg == WEBPKI_SIG_ED25519) {
+        return verify_ed25519(cert, signer);
+    }
+#endif
     uint8_t digest[SHA384_LEN] = {0};
     size_t digest_len = hash_signed_bytes(cert, digest);
     if (signer->alg == WEBPKI_KEY_RSA) {
