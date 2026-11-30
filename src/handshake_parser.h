@@ -212,6 +212,22 @@ int hsp_parse_encrypted_exts(const uint8_t *body, size_t n, uint16_t *peer_limit
 int hsp_parse_certificate(const uint8_t *body, size_t n, const uint8_t **list, size_t *list_len,
                           uint8_t *alert);
 
+#ifdef CH_TRUST_WEBPKI
+// CertificateRequest body (RFC 9846 §4.3.2): certificate_request_context,
+// which must be empty in the handshake, then extensions<0..2^16-1>,
+// which must fill the rest and must hold one signature_algorithms whose
+// supported_signature_algorithms<2..2^16-2> is a whole number of schemes
+// and fills it. The schemes are not read: this client holds no
+// certificate, so what they name does not change the empty Certificate
+// it answers with. An extension this client sends in its ClientHello is
+// one §4.3 does not specify for a CertificateRequest; any other is
+// ignored, as §4.3.2 requires. The caller seeds *alert with decode_error;
+// the parser overwrites it with illegal_parameter for a non-empty context
+// or one of the ClientHello's extensions, and with missing_extension for
+// a block that holds no signature_algorithms.
+int hsp_parse_certificate_request(const uint8_t *body, size_t n, uint8_t *alert);
+#endif
+
 // CertificateVerify body: the one offered algorithm, then the
 // signature, exact-fill. On CH_OK *sig points into body and lives as
 // long as it does. The caller seeds *alert; the parser overwrites it

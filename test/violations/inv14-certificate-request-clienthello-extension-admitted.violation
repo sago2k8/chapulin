@@ -1,0 +1,13 @@
+invariant: INV-14
+file: src/handshake_parser.c
+catches: handshake_strict_webpki
+reason: the CertificateRequest parser stops refusing an extension this client
+  sends in its ClientHello, so a key_share or a pre_shared_key in a request
+  is skipped as unrecognized. RFC 9846 §4.3 makes a recognized extension in
+  a message it is not specified for illegal_parameter (rfc9846.txt:1593-1596).
+  bin/handshake_strict_webpki's eleven misplaced rows object.
+
+--- old
+    if (certificate_request_ext_misplaced(ext)) {
+--- new
+    if (ext == EXT_SIGNATURE_ALGORITHMS && certificate_request_ext_misplaced(ext)) {

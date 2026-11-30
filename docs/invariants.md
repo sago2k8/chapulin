@@ -4392,8 +4392,21 @@ last `ROLE=server` stub, as the entry said it would.
 ### INV-14 — the refusal set
 
 - **Claim.** The client refuses: a Certificate after a ServerHello
-  that selected the PSK, CertificateRequest, psk_ke without DHE, a
+  that selected the PSK, a CertificateRequest outside TRUST=webpki and
+  after a ServerHello that selected the PSK in it, psk_ke without DHE, a
   cookieless HRR, a second HRR, dual auth configs, and an even RSA pin.
+  A TRUST=webpki client answers the one CertificateRequest a certificate
+  handshake may carry, between EncryptedExtensions and the server
+  Certificate, with an empty Certificate ahead of its Finished (RFC 9846
+  §4.4.2, docs/decisions.md 254), and refuses one that breaks §4.3.2:
+  a second one, or one after the server Certificate, with
+  unexpected_message; a non-empty certificate_request_context, or an
+  extension this client sends in its ClientHello, with
+  illegal_parameter (§4.3, rfc9846.txt:1593-1596); a block that holds no
+  signature_algorithms with missing_extension (rfc9846.txt:2699-2700);
+  and a block, a signature_algorithms list or a repeated
+  signature_algorithms that does not frame, with decode_error. It skips
+  every other extension unread (rfc9846.txt:2701-2702).
   A raw or ca client also refuses, with handshake_failure, a ServerHello
   that does not select the PSK its hello offered. A TRUST=webpki client
   continues that ServerHello as a full handshake, and checks the chain,
@@ -4855,6 +4868,37 @@ last `ROLE=server` stub, as the entry said it would.
   values in the host binary, and to 0 alone in the device binary.
   `inv14-pem-key-cpu-unchecked` drops the check, and bin/pem_files_test
   catches it.
+  The TRUST=webpki CertificateRequest rule has its parser's boundary pairs
+  in bin/handshake_strict_webpki (test/handshake_strict_certificate_request.h):
+  the vector one byte long and one short, a one-byte context, an empty
+  block, a scheme list of 0, 1 and 3 bytes and one byte off its
+  extension either way, a repeated signature_algorithms, the six
+  extensions §4.3 specifies or this client does not recognize taken and
+  the eleven of its ClientHello refused, each refusal with its alert. The
+  certreqparse_webpki CBMC harness proves the parser memory-safe on any
+  body up to 256 bytes and its alert the seed, illegal_parameter or
+  missing_extension, the seed alone on an accepted body. The drivers are
+  test/webpki_certificate_request_cases.h, in bin/webpki_resume_test and
+  bin/webpki_resume_tcp_nonblocking: a server that declined the ticket
+  and asks completes the handshake, and the mock checks the client's
+  flight, the empty Certificate then a Finished over the transcript that
+  holds it; a second request, one after the Certificate, and three
+  malformed ones end it with their alerts; and a resumed server's request
+  gets handshake_failure from `hsf_read_finished`, as a Certificate
+  there does. test/e2e.sh runs the same answer against `openssl s_server
+  -verify` and `-Verify`. Nine violations guard it:
+  inv14-certificate-request-clienthello-extension-admitted,
+  inv14-certificate-request-without-schemes,
+  inv14-certificate-request-odd-schemes,
+  inv14-certificate-request-duplicate-schemes,
+  inv14-certificate-request-context-decode-error,
+  inv14-certificate-request-second-taken,
+  inv14-certificate-request-unhashed, inv14-empty-certificate-unhashed
+  and inv14-empty-certificate-not-sent. The raw and ca refusal is
+  handshake_sequence_test's `SER` row, whose request is well-formed, so
+  the refusal it sees is the mode's and not a framing error; the Lean
+  model's `no_certificateRequest_of_accepts` states it for those modes,
+  the only ones the model describes.
 - **Violation.** A PR relaxes one refusal for interop with a broken
   server, or makes the server refuse a ClientHello for carrying
   something it does not know, or lets a client entry take a PSK

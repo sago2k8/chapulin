@@ -2933,7 +2933,7 @@ The entries are grouped by area:
 
 #### Handshake message parsers
 
-- **Harnesses:** `handshake_parser` (fast), `handshake_parser_suite` (fast), `eeparse` (fast), `certparse` (fast), `eeparse_webpki` (fast), `eeparse_alpn` (fast), `certparse_webpki` (fast)
+- **Harnesses:** `handshake_parser` (fast), `handshake_parser_suite` (fast), `eeparse` (fast), `certparse` (fast), `eeparse_webpki` (fast), `eeparse_alpn` (fast), `certparse_webpki` (fast), `certreqparse_webpki` (slow)
 - **Proves:**
   - the ServerHello, EncryptedExtensions, Certificate and
     CertificateVerify parsers stay safe on hostile bytes, and the
@@ -2943,6 +2943,10 @@ The entries are grouped by area:
     server_name acknowledgement and the three CertificateVerify schemes,
     and `certparse_webpki` also proves that an accepted scheme is one of
     those three;
+  - `certreqparse_webpki` proves the `TRUST=webpki` CertificateRequest
+    parser safe on any body up to 256 bytes, and its alert the caller's
+    seed, illegal_parameter or missing_extension, the seed alone on an
+    accepted body (docs/decisions.md 254);
   - the three `eeparse` harnesses also prove the EncryptedExtensions
     alert contract. The parser keeps the caller's seeded alert or writes
     unsupported_extension. A `TRUST=webpki` arm may also write

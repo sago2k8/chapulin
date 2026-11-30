@@ -1,0 +1,16 @@
+invariant: INV-14
+file: src/handshake_auth.c
+catches: webpki_resume_tcp_nonblocking
+reason: the client answers a CertificateRequest with its Finished alone, which
+  RFC 9846 §4.4.2 forbids: a client asked for a certificate sends a
+  Certificate, empty when it holds none. The tcp-nonblocking build of the
+  answered row reads the flight and fails.
+
+--- old
+    if (!h->cert_requested) {
+        return 0;
+    }
+--- new
+    if (h->cert_requested) {
+        return 0;
+    }

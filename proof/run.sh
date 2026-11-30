@@ -617,6 +617,17 @@ launch fast:6 full eeparse_webpki 260 "hsp_parse_encrypted_exts.0:66" -DCH_TRUST
 # rather than handshake_parser.c.
 launch fast full eeparse_alpn 260 "parse_alpn.0:9,memcmp.0:33" -DCH_TRUST_WEBPKI src/buf.c
 launch fast full certparse_webpki 260 "" -DCH_TRUST_WEBPKI src/handshake_parser.c src/buf.c
+# certreqparse_webpki: the CertificateRequest a TRUST=webpki client
+# answers with an empty Certificate (docs/decisions.md 254), at the same
+# 256-byte bound. It asserts the alert contract on top of memory safety:
+# the seed, illegal_parameter or missing_extension, and the seed alone on
+# an accepted body. Each of up to 64 extensions runs the misplaced-type
+# test against the eleven ClientHello types, so the formula is the
+# EncryptedExtensions loop's with a wider arm. Measured (cbmc 6.11.0,
+# kissat, PROVE_NO_CACHE=1 under GNU time on a 16-core Linux development
+# machine, nothing beside it): 595 properties, 999 s, 2.4 GB, past the
+# five minutes that send a harness to the slow tier.
+launch slow full certreqparse_webpki 260 "hsp_parse_certificate_request.0:66" -DCH_TRUST_WEBPKI src/handshake_parser.c src/buf.c
 # certverify_webpki: the arm that reads what certparse_webpki parsed.
 # The scheme must be the one the leaf key's family can produce, and only
 # the P-384 scheme's signed content takes SHA-384. Both rules run over

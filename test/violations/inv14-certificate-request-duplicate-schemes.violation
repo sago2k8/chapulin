@@ -1,0 +1,13 @@
+invariant: INV-14
+file: src/handshake_parser.c
+catches: handshake_strict_webpki
+reason: a CertificateRequest may carry signature_algorithms twice, where RFC 9846
+  §4.3 allows one extension of each type in a block. bin/handshake_strict_webpki's
+  byte-identical pair objects.
+
+--- old
+    if (*schemes_seen) {
+        return CH_EPROTO; // RFC 9846 §4.3: one extension of each type
+--- new
+    if (0) {
+        return CH_EPROTO; // RFC 9846 §4.3: one extension of each type

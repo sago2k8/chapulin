@@ -13,9 +13,10 @@
 // sends the r2 corpus chain and a CertificateVerify its leaf key signs
 // (test/webpki_r2_chain.h): the flight a server that declined the ticket
 // owes. With retry set it first answers with a HelloRetryRequest that
-// carries a cookie. It checks the binder of every hello it reads. After
-// the handshake it sends a NewSessionTicket and an application data
-// record.
+// carries a cookie. With a request set it also sends a CertificateRequest
+// (test/webpki_certificate_request_cases.h). It checks the binder of every
+// hello it reads, and the client's Finished. After the handshake it sends
+// a NewSessionTicket and an application data record.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -76,6 +77,14 @@ typedef struct {
     size_t queue_len;
     size_t queue_off;
     rec_dir application; // server -> client, under s_ap
+    // A CertificateRequest sent requests times, after its Certificate when
+    // request_late is set; flight_ok is client_flight_ok's verdict.
+    const uint8_t *request;
+    size_t request_len;
+    int requests;
+    int request_late;
+    uint8_t c_hs[SHA256_LEN];
+    int flight_ok;
 } mock_server;
 
 static const uint8_t server_scalar[X25519_LEN] = {0x07, 0x5e};
@@ -197,12 +206,23 @@ static void answer_retry(mock_server *s) {
     sha256_update(&s->transcript, msg, n);
 }
 
+// The CertificateRequests the row asks for, each one into the transcript.
+static void push_requests(mock_server *s, rec_dir *d) {
+    for (int i = 0; i < s->requests; i++) {
+        push_message(s, d, s->request, s->request_len);
+    }
+}
+
 // The Certificate and CertificateVerify of a server that declined the
 // ticket: the r2 corpus chain, and an ecdsa_secp256r1_sha256 signature by
-// its leaf key over RFC 9846 §4.5.2's content for the transcript so far.
+// its leaf key over RFC 9846 §4.5.2's content for the transcript so far,
+// with the CertificateRequests between them when request_late is set.
 static void push_certificate_flight(mock_server *s, rec_dir *d) {
     push_message(s, d, webpki_corpus_message_r2, sizeof webpki_corpus_message_r2);
     s->certificates++;
+    if (s->request_late) {
+        push_requests(s, d);
+    }
     static const char context[] = "TLS 1.3, server CertificateVerify";
     uint8_t hash[SHA256_LEN];
     transcript_hash(&s->transcript, hash);
@@ -268,10 +288,14 @@ static void answer_hello(mock_server *s) {
     rec_dir handshake;
     rec_dir_init(&handshake, s_hs);
     rec_dir_init(&s->from_client, c_hs);
+    memcpy(s->c_hs, c_hs, SHA256_LEN);
     s->keys = 1;
 
     static const uint8_t encrypted_exts[] = {HS_ENCRYPTED_EXTENSIONS, 0, 0, 2, 0, 0};
     push_message(s, &handshake, encrypted_exts, sizeof encrypted_exts);
+    if (!s->request_late) {
+        push_requests(s, &handshake);
+    }
     if (s->decline) {
         push_certificate_flight(s, &handshake);
     }
@@ -347,6 +371,25 @@ static void push_ticket(mock_server *s) {
     push_sealed(s, &s->application, REC_APPDATA, ok, sizeof ok);
 }
 
+// Whether pt, the client's sealed handshake flight, is the empty
+// Certificate when the mock sent a CertificateRequest (RFC 9846 §4.4.2),
+// then a Finished whose verify_data is the one c_hs gives over the
+// transcript through that Certificate (§4.4.4).
+static int client_flight_ok(const mock_server *s, const uint8_t *pt, size_t pt_len) {
+    static const uint8_t empty_certificate[8] = {HS_CERTIFICATE, 0, 0, 4, 0, 0, 0, 0};
+    size_t off = s->requests > 0 ? sizeof empty_certificate : 0;
+    if (pt_len != off + 4 + SHA256_LEN || memcmp(pt, empty_certificate, off) != 0) {
+        return 0;
+    }
+    sha256 transcript = s->transcript;
+    sha256_update(&transcript, pt, off);
+    uint8_t hash[SHA256_LEN];
+    sha256_final(&transcript, hash);
+    uint8_t want[4 + SHA256_LEN] = {HS_FINISHED, 0, 0, SHA256_LEN};
+    ks_verify_data(SHA256_LEN, s->c_hs, hash, want + 4);
+    return memcmp(pt + off, want, sizeof want) == 0;
+}
+
 // A plaintext handshake record is a ClientHello: the first one, or the
 // retry after a HelloRetryRequest. An alert is kept, in the clear or
 // sealed under c_hs, so a test can read which one the client sent.
@@ -366,9 +409,12 @@ static int mock_send(void *io, const uint8_t *p, size_t n) {
     uint8_t pt[64];
     size_t pt_len = 0;
     uint8_t type = 0;
-    if (s->keys && rec_open(&s->from_client, p, n, pt, sizeof pt, &pt_len, &type) == 0 &&
-        type == REC_ALERT && pt_len == 2) {
-        s->alert = pt[1];
+    if (s->keys && rec_open(&s->from_client, p, n, pt, sizeof pt, &pt_len, &type) == 0) {
+        if (type == REC_ALERT && pt_len == 2) {
+            s->alert = pt[1];
+        } else if (type == REC_HANDSHAKE) {
+            s->flight_ok = client_flight_ok(s, pt, pt_len);
+        }
     }
     return (int)n;
 }
@@ -422,6 +468,10 @@ static void keep_ticket(void *io, const ch_ticket *ticket) {
 // come third.
 #include "webpki_decline_cases.h"
 
+// The CertificateRequest rows read chain_cfg from the decline rows, so
+// they come last.
+#include "webpki_certificate_request_cases.h"
+
 int main(void) {
     test_binding_known_answer();
     test_ticket_shape();
@@ -433,6 +483,9 @@ int main(void) {
     test_decline_checks_the_chain();
     test_retry_then_resume_or_decline();
     test_decline_handler();
+    test_certificate_request_answered();
+    test_certificate_request_refusals();
+    test_certificate_request_under_resumption();
     if (failures > 0) {
         (void)fprintf(stderr, "%d failure(s)\n", failures);
         return 1;

@@ -150,6 +150,9 @@ static int run(handshake_state *h, size_t hello_len) {
     // this client offered.
     if (!t->psk_selected) {
         rc = hsa_server_auth(h);
+        if (rc == HSA_CERTIFICATE_REQUEST_READ) {
+            rc = hsa_server_auth(h); // the Certificate after it
+        }
         if (rc != CH_OK) {
             return rc;
         }

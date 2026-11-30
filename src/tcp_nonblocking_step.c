@@ -33,7 +33,8 @@ void tcp_nonblocking_stage_plain(ch_tcp_priv *r, size_t n) {
 }
 
 // Stages one handshake message as a protected record. The client
-// Finished is the only message this mode seals, and it seals under the
+// Finished is the only message this mode seals, with the empty client
+// Certificate ahead of it when the server asked for one (hsf_complete), and it seals under the
 // handshake write key, before step_finished switches to the application
 // key.
 static int stage_sealed(ch_tcp_priv *r, const uint8_t *pt, size_t n) {
@@ -120,6 +121,9 @@ static int step_encrypted_extensions(ch_tcp_priv *r) {
 
 static int step_certificate(ch_tcp_priv *r) {
     int rc = hsa_server_auth(&r->hs);
+    if (rc == HSA_CERTIFICATE_REQUEST_READ) {
+        return CH_OK; // the step stays: the Certificate follows
+    }
     if (rc != CH_OK) {
         return rc;
     }

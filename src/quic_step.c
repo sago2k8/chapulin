@@ -125,6 +125,9 @@ static int step_encrypted_extensions(ch_quic_priv *q) {
 
 static int step_certificate(ch_quic_priv *q) {
     int rc = hsa_server_auth(&q->hs);
+    if (rc == HSA_CERTIFICATE_REQUEST_READ) {
+        return CH_OK; // the step stays: the Certificate follows
+    }
     if (rc != CH_OK) {
         return rc;
     }

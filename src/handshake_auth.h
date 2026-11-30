@@ -26,6 +26,14 @@
 // exists because the QUIC driver returns to its caller between
 // handshake messages, so one call may read one message
 // (docs/quic.md, "Entry points and their contracts").
+//
+// Under TRUST=webpki it may instead read a CertificateRequest, add it to
+// the transcript, set h->cert_requested and return
+// HSA_CERTIFICATE_REQUEST_READ, having read no Certificate. The driver
+// then runs this call once more for the Certificate, which follows it
+// (RFC 9846 §4.3.2); a second CertificateRequest is CH_EPROTO with
+// ALERT_UNEXPECTED_MESSAGE (docs/decisions.md 254).
+#define HSA_CERTIFICATE_REQUEST_READ 1
 int hsa_server_auth(handshake_state *h);
 
 #if defined(CH_TRANSPORT_QUIC_NONBLOCKING) || defined(CH_TRANSPORT_TCP_NONBLOCKING)

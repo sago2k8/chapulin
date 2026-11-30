@@ -75,6 +75,21 @@ Four facts follow, and each one drives a decision further down.
    TLV is 653 bytes, of which the extnValue is 640. The ca profile caps them
    at eight extensions and a 256-byte Extension TLV.
 
+## Client certificates
+
+The client holds none. A server that sends a CertificateRequest gets an
+empty Certificate ahead of the client Finished (RFC 9846 §4.4.2), and
+decides: a server that only asks, as Go's `VerifyClientCertIfGiven` does,
+continues, and one that requires a certificate ends the session with
+certificate_required. `docs/decisions.md` 254.
+
+The request itself is read strictly, because it is the one message this
+mode answers without verifying anything in it: an empty
+certificate_request_context, one signature_algorithms that frames, no
+extension of the ClientHello's, and one request, before the server
+Certificate, in a handshake that did not resume. Every other extension is
+skipped unread. INV-14 lists each refusal and its alert.
+
 ## Algorithms
 
 Chain signatures, all of which the captures show in use:

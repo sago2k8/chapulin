@@ -1,0 +1,14 @@
+invariant: INV-14
+file: src/handshake_auth.c
+catches: webpki_resume_test
+reason: the client takes a second CertificateRequest in one handshake, where RFC
+  9846 §4.3.2 allows one before the server's Certificate. The second
+  request row in test/webpki_certificate_request_cases.h requires
+  unexpected_message.
+
+--- old
+    if (h->cert_requested) {
+        h->alert = ALERT_UNEXPECTED_MESSAGE; // one request per handshake
+--- new
+    if (0) {
+        h->alert = ALERT_UNEXPECTED_MESSAGE; // one request per handshake

@@ -1,0 +1,14 @@
+invariant: INV-14
+file: src/handshake_parser.c
+catches: handshake_strict_webpki
+reason: a CertificateRequest with no signature_algorithms parses, where RFC 9846
+  §4.3.2 says the extension MUST be specified (rfc9846.txt:2699-2700).
+  bin/handshake_strict_webpki requires missing_extension for an empty block
+  and for one holding certificate_authorities alone.
+
+--- old
+    if (!schemes_seen) {
+        // §4.3.2
+--- new
+    if (0) {
+        // §4.3.2

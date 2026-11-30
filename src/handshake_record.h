@@ -164,6 +164,12 @@ typedef struct {
     // equal. hsa_epoch_commit asserts on it, so a commit moved earlier
     // faults instead of raising state the peer never authenticated.
     uint8_t server_finished_ok;
+#ifdef CH_TRUST_WEBPKI
+    // Set by hsa_server_auth when the server sent a CertificateRequest,
+    // which this client answers with an empty Certificate ahead of its
+    // Finished (RFC 9846 §4.4.2, docs/decisions.md 254).
+    uint8_t cert_requested;
+#endif
 #ifdef CH_TRUST_CA
     x509_leaf_info leaf; // the chain's verified leaf key, for CertificateVerify
 #endif

@@ -20913,3 +20913,64 @@ does nothing more.
       cannot parse, and a servicedns certificate rotates daily, so a pin is no configuration.
     - **The device modes.** They pin one algorithm per object, and no device needs this.
 
+254. **A TRUST=webpki client answers a CertificateRequest with an empty Certificate.** The
+    client used to end the handshake with handshake_failure at any CertificateRequest ("no
+    client certificates here"). RFC 9846 §4.4.2 gives a client that holds no certificate a
+    different answer: a Certificate with an empty certificate_list, and no CertificateVerify,
+    after which the server decides. A server that authenticates some callers by mTLS and the
+    rest by a bearer token asks every client: Agent Substrate's ate-api, on Go's
+    `VerifyClientCertIfGiven`, sends a CertificateRequest to each connection, and kubectl-ate,
+    which holds no client certificate, answers it with an empty one. This client could not reach
+    that server at all.
+
+    - **What is read.** `hsa_server_auth` takes a CertificateRequest between
+      EncryptedExtensions and the server Certificate (§4.3.2), and
+      `hsp_parse_certificate_request` (handshake_parser.c) reads its body: a
+      certificate_request_context that must be empty during the handshake (illegal_parameter
+      otherwise, as `hsp_parse_certificate` answers a non-empty one), then extensions that fill
+      the rest. The block must hold one signature_algorithms, a whole number of schemes that
+      fills its body (§4.3.2 says it "MUST be specified", rfc9846.txt:2699-2700), or the answer
+      is missing_extension. An extension this client sends in its ClientHello is one §4.3
+      specifies for no CertificateRequest, so it is illegal_parameter (rfc9846.txt:1593-1596);
+      every other one is skipped unread, as §4.3.2 asks (rfc9846.txt:2701-2702). The schemes
+      themselves are not judged: this client answers with no certificate whatever they name.
+      `hsa_server_auth` then hashes the message into the transcript, sets
+      `h->cert_requested`, and returns `HSA_CERTIFICATE_REQUEST_READ`, so each driver runs the
+      step once more for the Certificate after it. A second CertificateRequest, and one after
+      the server Certificate, is unexpected_message. One after a ServerHello that selected the
+      PSK, which §4.3.2 forbids the server, reaches `hsf_read_finished`, which answers it with
+      handshake_failure as it answers a Certificate there.
+    - **What is sent.** `hsf_complete` derives the application and exporter secrets over the
+      transcript through the server Finished (§7.1), as before. When `cert_requested` is set it
+      then writes the 8-byte empty Certificate, hashes it, and computes the client Finished over
+      the transcript through that message (§4.4.4). Both messages go in the one buffer each
+      driver already seals or stages, so the blocking, tcp-nonblocking and QUIC drivers send them
+      in one flight with no new send path. `HSF_FINISHED_MAX` grows by those 8 bytes under
+      TRUST=webpki.
+    - **What the server decides.** A server that requires a certificate refuses the empty one
+      with certificate_required after the client Finished, and the client's first read fails.
+    - **Where.** TRUST=webpki alone. The raw and ca modes keep refusing a CertificateRequest:
+      a device talks to one server it pins, which has no reason to ask. INV-14 states the
+      refusal set, both halves of it, and entry 10's amendment in 253 is the other half of what
+      reaching that server took.
+    - **The checks.** `bin/handshake_strict_webpki` holds the parser to each boundary and
+      alert (`test/handshake_strict_certificate_request.h`), and the `certreqparse_webpki`
+      CBMC harness proves it memory-safe up to 256 bytes with that alert contract.
+      `test/webpki_certificate_request_cases.h` runs the answer through the tcp-blocking and
+      tcp-nonblocking drivers in `bin/webpki_resume_test` and
+      `bin/webpki_resume_tcp_nonblocking`: the mock declines the ticket, sends the r2 chain
+      after a request shaped as Go's, and checks the client's empty Certificate and a Finished
+      over the transcript that holds it, then the refusals above with their alerts. Nine
+      `inv14-certificate-request-` and `inv14-empty-certificate-` violations break one rule
+      each and require one of those binaries to fail. `test/e2e.sh` runs the chain handshake
+      against `openssl s_server -verify`, which asks and accepts none, and requires the echo,
+      and against `-Verify`, which requires one, and requires that no answer arrives. A tree
+      without this entry fails the first with handshake failed: -3. The QUIC driver takes the
+      request through the same `hsa_server_auth` and `hsf_complete`, and this tree's QUIC
+      server never asks, so no test sends a QUIC client one.
+
+    Rejected:
+
+    - **A client certificate.** Out of scope: this entry is the answer of a client that holds none.
+    - **A configuration switch.** Every TLS 1.3 client that holds no certificate answers this
+      way; refusing is the behavior that needs a reason.

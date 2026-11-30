@@ -1,0 +1,11 @@
+invariant: INV-14
+file: src/handshake_parser.c
+catches: handshake_strict_webpki
+reason: signature_algorithms in a CertificateRequest may hold a half scheme, where
+  RFC 9846 §4.3.3 makes the list whole two-byte SignatureSchemes.
+  bin/handshake_strict_webpki's three-byte list row objects.
+
+--- old
+    return n >= 4 && n % 2 == 0 && (((size_t)data[0] << 8) | data[1]) == n - 2;
+--- new
+    return n >= 4 && (((size_t)data[0] << 8) | data[1]) == n - 2;

@@ -1,0 +1,14 @@
+invariant: INV-14
+file: src/handshake_parser.c
+catches: webpki_resume_test
+reason: a CertificateRequest with a non-empty context is refused with the
+  caller's decode_error rather than illegal_parameter, the answer
+  hsp_parse_certificate gives a non-empty context too. The row in
+  test/webpki_certificate_request_cases.h requires illegal_parameter on
+  the wire.
+
+--- old
+        // handshake's request is the one this parser reads.
+        *alert = ALERT_ILLEGAL_PARAMETER;
+--- new
+        // handshake's request is the one this parser reads.

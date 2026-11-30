@@ -44,7 +44,33 @@
 // hsf_complete returns the length it wrote, 4 + hsr_suite_hash_len(h),
 // and a buffer this long always holds it, so it needs no capacity
 // argument.
+//
+// Under TRUST=webpki the same buffer may also open with the empty client
+// Certificate a CertificateRequest asks for (docs/decisions.md 254):
+// the 4-byte header, an empty certificate_request_context and an empty
+// certificate_list, HSF_EMPTY_CERTIFICATE_LEN bytes in all. hsf_complete
+// then returns HSF_EMPTY_CERTIFICATE_LEN + 4 + hsr_suite_hash_len(h).
+#ifdef CH_TRUST_WEBPKI
+#define HSF_EMPTY_CERTIFICATE_LEN 8
+#define HSF_FINISHED_MAX (HSF_EMPTY_CERTIFICATE_LEN + 4 + HKDF_HASH_MAX)
+#else
 #define HSF_FINISHED_MAX (4 + HKDF_HASH_MAX)
+#endif
+
+// The empty client Certificate hsf_complete writes ahead of its Finished.
+// After a CertificateRequest (h->cert_requested), hsa_empty_certificate
+// writes it at out, adds it to the transcript and writes the transcript
+// hash after it into hash, and returns HSF_EMPTY_CERTIFICATE_LEN; it
+// returns 0 and writes nothing when the server asked for none. It lives in
+// handshake_auth.c beside the CertificateRequest it answers. Outside
+// TRUST=webpki the macro is 0: no build there takes a request.
+#ifdef CH_TRUST_WEBPKI
+size_t hsa_empty_certificate(handshake_state *h, uint8_t *out, size_t hash_len,
+                             uint8_t hash[HKDF_HASH_MAX]);
+#define HSF_EMPTY_CERTIFICATE(h, out, hash_len, hash) hsa_empty_certificate(h, out, hash_len, hash)
+#else
+#define HSF_EMPTY_CERTIFICATE(h, out, hash_len, hash) ((size_t)0)
+#endif
 
 // Draws the ephemeral secrets and starts the transcript. Writes
 // h->priv, h->pub and h->random, writes h->dz under CH_KEX_HYBRID,
@@ -298,7 +324,10 @@ int hsf_read_encrypted_extensions(handshake_state *h);
 // ALERT_HANDSHAKE_FAILURE for a Certificate or CertificateRequest where
 // none belongs: a server that selected the PSK and sends a Certificate
 // anyway, or a server asking for client authentication this build
-// cannot do.
+// cannot do. Under TRUST=webpki a CertificateRequest reaches this call
+// only after a ServerHello that selected the PSK, which RFC 9846 §4.3.2
+// forbids it to follow; hsa_server_auth reads the one a certificate
+// handshake carries (docs/decisions.md 254).
 // Returns CH_EPROTO with ALERT_UNEXPECTED_MESSAGE for any other type,
 // and for a Finished whose length is not 4 + hsr_suite_hash_len(h). It also
 // returns what hsr_next_msg returns, as hsf_read_server_hello does.
@@ -325,11 +354,11 @@ int hsf_read_finished(handshake_state *h);
 // CH_ASSERT holds it. Requires HSF_FINISHED_MAX bytes at finished.
 //
 // Returns the Finished's length, 4 + hsr_suite_hash_len(h), and cannot
-// fail. The caller owns what happens next: a TCP driver seals the
-// message into a record and sends or stages it, and the QUIC driver stages it at
-// the Handshake encryption level for ch_quic_crypto_out. Both then
-// install the application traffic keys from t->wr_secret and
-// t->rd_secret.
+// fail; under TRUST=webpki, after a CertificateRequest, the length of the
+// empty Certificate and the Finished, HSF_EMPTY_CERTIFICATE_LEN more. The caller owns what happens
+// next: a TCP driver seals the message into a record and sends or stages it, and the QUIC driver
+// stages it at the Handshake encryption level for ch_quic_crypto_out. Both then install the
+// application traffic keys from t->wr_secret and t->rd_secret.
 size_t hsf_complete(handshake_state *h, uint8_t finished[HSF_FINISHED_MAX]);
 
 #endif

@@ -135,6 +135,10 @@ base64 32
 buf 129
 certparse 89
 certparse_webpki 93
+# certreqparse_webpki (docs/decisions.md 254): a local count, cbmc 6.11.0 on
+# a Linux development machine, 89 of 343 locations. The nightly has not run
+# it yet; record its table's count here once it has.
+certreqparse_webpki 89
 certverify_webpki 176
 # ch_fail (docs/decisions.md 164): floor from GitHub run 40853232504 of
 # 2026-10-29 (nightly on 8834adf5). It compiles all of tls_write.c and
