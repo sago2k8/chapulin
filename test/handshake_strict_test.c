@@ -6,8 +6,9 @@
 // live in handshake_parser.c and handshake_parser_ee.c and depend only on
 // buf.c, so those three files are the whole link line. Its own binary with a private main, like the
 // other standalone test mains. The same main also holds the CertificateVerify algorithm rule, the
-// server_name acknowledgement and the certificate type, whose arms differ by trust mode, so the
-// Makefile builds it once more as bin/handshake_strict_webpki under -DCH_TRUST_WEBPKI.
+// server_name acknowledgement, the certificate type and the CertificateRequest, whose arms differ
+// by trust mode, so the Makefile builds it once more as bin/handshake_strict_webpki under
+// -DCH_TRUST_WEBPKI.
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -418,6 +419,7 @@ static int server_hello_case2(const uint8_t *ext2, size_t n, int hrr, int psk_mo
 
 #include "handshake_strict_alpn.h"
 #include "handshake_strict_cert_type.h"
+#include "handshake_strict_certificate_request.h"
 
 int main(void) {
 #ifdef CH_KEX_PQ
@@ -481,6 +483,9 @@ int main(void) {
     test_server_name_sent();
     test_server_cert_type();
     test_certificate_verify_schemes();
+#ifdef CH_TRUST_WEBPKI
+    test_certificate_request();
+#endif
 
     if (failures > 0) {
         (void)fprintf(stderr, "%d failure(s)\n", failures);

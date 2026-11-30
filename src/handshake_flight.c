@@ -481,13 +481,13 @@ size_t hsf_complete(handshake_state *h, uint8_t finished[HSF_FINISHED_MAX]) {
     // traffic secrets take, so it is derived here rather than at a point of its own.
     KS_EXP_MASTER_CPU(t->cfg.cpu, hash_len, h->master, hash, t->exp_master);
 #endif
-    finished[0] = HS_FINISHED;
-    finished[1] = 0;
-    finished[2] = 0;
-    finished[3] = (uint8_t)hash_len;
-    KS_VERIFY_DATA_CPU(t->cfg.cpu, hash_len, h->c_hs, hash, finished + 4);
-    size_t n = 4 + hash_len;
-    TRANSCRIPT_UPDATE_CPU(t->cfg.cpu, &t->transcript, finished, n);
+    size_t off = HSF_EMPTY_CERTIFICATE(h, finished, hash_len, hash); // 0 unless one was asked for
+    finished[off + 0] = HS_FINISHED;
+    finished[off + 1] = 0;
+    finished[off + 2] = 0;
+    finished[off + 3] = (uint8_t)hash_len;
+    KS_VERIFY_DATA_CPU(t->cfg.cpu, hash_len, h->c_hs, hash, finished + off + 4);
+    TRANSCRIPT_UPDATE_CPU(t->cfg.cpu, &t->transcript, finished + off, 4 + hash_len);
     (void)hsr_transcript_hash(h, hash_len, hash);
     KS_RES_MASTER_CPU(t->cfg.cpu, hash_len, h->master, hash, t->res_master);
 #ifdef CH_KEYLOG
@@ -496,5 +496,5 @@ size_t hsf_complete(handshake_state *h, uint8_t finished[HSF_FINISHED_MAX]) {
     ch_keylog(t->cfg.io, CH_KEYLOG_CLIENT_TRAFFIC, h->client_random, t->wr_secret, hash_len);
     ch_keylog(t->cfg.io, CH_KEYLOG_SERVER_TRAFFIC, h->client_random, t->rd_secret, hash_len);
 #endif
-    return n;
+    return off + 4 + hash_len;
 }

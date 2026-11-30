@@ -1,0 +1,19 @@
+invariant: INV-14
+file: src/handshake_auth.c
+catches: webpki_resume_test
+reason: the CertificateRequest is left out of the transcript, so the client's
+  CertificateVerify check and Finished cover a transcript the server did
+  not hash (RFC 9846 §4.4.1). The mock in test/webpki_resume_test.c
+  signs and checks over the request, and the answered row fails.
+
+--- old
+    int rc = hsp_parse_certificate_request(raw + 4, raw_len - 4, &h->alert);
+    if (rc != CH_OK) {
+        return rc;
+    }
+    TRANSCRIPT_UPDATE_CPU(h->t->cfg.cpu, &h->t->transcript, raw, raw_len);
+--- new
+    int rc = hsp_parse_certificate_request(raw + 4, raw_len - 4, &h->alert);
+    if (rc != CH_OK) {
+        return rc;
+    }

@@ -1,0 +1,11 @@
+invariant: INV-14
+file: src/handshake_auth.c
+catches: webpki_resume_test
+reason: the client's empty Certificate goes out without entering the transcript,
+  so its Finished covers the transcript through the server Finished alone,
+  where RFC 9846 §4.4.4 puts every message before it in. The mock checks
+  the client Finished over the Certificate and the answered row fails.
+
+--- old
+    TRANSCRIPT_UPDATE_CPU(h->t->cfg.cpu, &h->t->transcript, out, sizeof empty_certificate);
+--- new

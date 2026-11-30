@@ -407,7 +407,7 @@ static void render(mock_server *s, char letter) {
                                      'n',
                                      0,
                                      0};
-    static const uint8_t cert_request[7] = {HS_CERTIFICATE_REQUEST, 0, 0, 3, 0, 0, 0};
+    static const uint8_t cert_request[15] = {13, 0, 0, 11, 0, 0, 8, 0, 13, 0, 4, 0, 2, 4, 3};
     static const uint8_t key_update[5] = {HS_KEY_UPDATE, 0, 0, 1, 0}; // update_not_requested
     static const uint8_t close[2] = {1, ALERT_CLOSE_NOTIFY};
     switch (letter) {
@@ -432,7 +432,7 @@ static void render(mock_server *s, char letter) {
         sha256_update(&s->transcript, cert, sizeof cert);
         push_record(s, REC_HANDSHAKE, cert, sizeof cert);
         break;
-    case 'R':
+    case 'R': // HS_CERTIFICATE_REQUEST (13), empty context, signature_algorithms (13)
         push_record(s, REC_HANDSHAKE, cert_request, sizeof cert_request);
         break;
     case 'V': {

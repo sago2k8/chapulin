@@ -891,6 +891,27 @@ WEBPKI_HOST=$WEBPKI_HOSTNAME WEBPKI_NOW=$NOW \
     exit 1
 }
 
+# A server that asks for a client certificate and accepts none
+# (s_server -verify, as Go's VerifyClientCertIfGiven does) gets an empty
+# Certificate ahead of the client Finished, and the session runs
+# (docs/decisions.md 254).
+start_server -tls1_3 -ciphersuites TLS_CHACHA20_POLY1305_SHA256 -cert "$DIR/wpleaf.pem" -key "$DIR/wpleaf.key" -cert_chain "$DIR/wpint.pem" -verify 1 -rev
+PORT_WEBPKI_CERTREQ=$SRV_PORT
+MSG='me pidio un certificado'
+WEBPKI_HOST=$WEBPKI_HOSTNAME WEBPKI_NOW=$NOW \
+    expect webpki-certificate-request "odacifitrec nu oidip em" "$DIR/err_wp_certreq" \
+    ./bin/tlsclient_webpki 127.0.0.1 "$PORT_WEBPKI_CERTREQ" "$WEBPKI_ANCHOR" -
+# A server that requires one (s_server -Verify) refuses the empty
+# Certificate with certificate_required after the client Finished, so the
+# client never reads an answer.
+start_server -tls1_3 -ciphersuites TLS_CHACHA20_POLY1305_SHA256 -cert "$DIR/wpleaf.pem" -key "$DIR/wpleaf.key" -cert_chain "$DIR/wpint.pem" -Verify 1 -rev
+PORT_WEBPKI_CERTREQUIRED=$SRV_PORT
+if printf '%s\n' "$MSG" | WEBPKI_HOST=$WEBPKI_HOSTNAME WEBPKI_NOW=$NOW \
+    ./bin/tlsclient_webpki 127.0.0.1 "$PORT_WEBPKI_CERTREQUIRED" "$WEBPKI_ANCHOR" - >/dev/null 2>"$DIR/err_wp_certreq_required"; then
+    echo "FAIL e2e webpki-certificate-required: a server that requires a certificate answered"
+    exit 1
+fi
+
 # The ticket that session saved resumes the same hostname under the same
 # anchor (webpki_ticket.h). The client reports that the server selected
 # the ticket, so no certificate was sent.

@@ -1,4 +1,4 @@
-// The ServerHello, Certificate and CertificateVerify parsers, split out
+// The ServerHello, Certificate, CertificateRequest and CertificateVerify parsers, split out
 // of handshake.c so proof, fuzz, and strictness-test builds compile them
 // without the state machine. The EncryptedExtensions parser is in
 // handshake_parser_ee.c. Contract in handshake_parser.h.
@@ -277,6 +277,85 @@ int hsp_parse_certificate(const uint8_t *body, size_t n, const uint8_t **list, s
 }
 
 #ifdef CH_TRUST_WEBPKI
+// The extensions this client sends in a ClientHello that RFC 9846 §4.3
+// specifies for no CertificateRequest, so finding one there is §4.3's
+// illegal_parameter (rfc9846.txt:1593-1596): the client recognizes it,
+// and it is not specified for the message it appears in. The ones §4.3 lists for that message,
+// status_request, signature_algorithms, signed_certificate_timestamp,
+// certificate_authorities, oid_filters and signature_algorithms_cert,
+// are not here.
+static int certificate_request_ext_misplaced(uint16_t ext) {
+    return ext == EXT_SERVER_NAME || ext == EXT_SUPPORTED_GROUPS || ext == EXT_ALPN ||
+           ext == EXT_SERVER_CERTIFICATE_TYPE || ext == EXT_RECORD_SIZE_LIMIT ||
+           ext == EXT_PRE_SHARED_KEY || ext == EXT_SUPPORTED_VERSIONS || ext == EXT_COOKIE ||
+           ext == EXT_PSK_MODES || ext == EXT_KEY_SHARE || ext == EXT_QUIC_TRANSPORT_PARAMS;
+}
+
+// supported_signature_algorithms<2..2^16-2> (RFC 9846 §4.3.3): a
+// whole number of two-byte schemes, at least one, whose u16 length is
+// the rest of the extension body.
+static int certificate_request_schemes_ok(const uint8_t *data, size_t n) {
+    return n >= 4 && n % 2 == 0 && (((size_t)data[0] << 8) | data[1]) == n - 2;
+}
+
+// One extension of a CertificateRequest's block, its type and its body:
+// CH_OK for one the parser skips or a first signature_algorithms that
+// frames, which sets *schemes_seen, and CH_EPROTO otherwise.
+static int certificate_request_ext(uint16_t ext, const uint8_t *data, size_t n, int *schemes_seen,
+                                   uint8_t *alert) {
+    if (certificate_request_ext_misplaced(ext)) {
+        *alert = ALERT_ILLEGAL_PARAMETER;
+        return CH_EPROTO;
+    }
+    if (ext != EXT_SIGNATURE_ALGORITHMS) {
+        return CH_OK; // §4.3.2 (rfc9846.txt:2701-2702): ignored when unrecognized
+    }
+    if (*schemes_seen) {
+        return CH_EPROTO; // RFC 9846 §4.3: one extension of each type
+    }
+    *schemes_seen = 1;
+    return certificate_request_schemes_ok(data, n) ? CH_OK : CH_EPROTO;
+}
+
+int hsp_parse_certificate_request(const uint8_t *body, size_t n, uint8_t *alert) {
+    rbuf r;
+    rb_init(&r, body, n);
+    size_t context_len = rb_u8(&r);
+    if (r.err) {
+        return CH_EPROTO;
+    }
+    if (context_len != 0) {
+        // Only post-handshake authentication fills it (§4.3.2), and the
+        // handshake's request is the one this parser reads.
+        *alert = ALERT_ILLEGAL_PARAMETER;
+        return CH_EPROTO;
+    }
+    size_t exts_len = rb_u16(&r);
+    if (r.err || exts_len != rb_left(&r)) {
+        return CH_EPROTO;
+    }
+    int schemes_seen = 0;
+    while (rb_left(&r) > 0) {
+        uint16_t ext = rb_u16(&r);
+        size_t ext_len = rb_u16(&r);
+        const uint8_t *ext_data = rb_bytes(&r, ext_len);
+        if (ext_data == NULL) {
+            return CH_EPROTO;
+        }
+        int rc = certificate_request_ext(ext, ext_data, ext_len, &schemes_seen, alert);
+        if (rc != CH_OK) {
+            return rc;
+        }
+    }
+    if (!schemes_seen) {
+        // §4.3.2: the extension "MUST be specified" (rfc9846.txt:2699-2700),
+        // so an empty block is refused here too.
+        *alert = ALERT_MISSING_EXTENSION;
+        return CH_EPROTO;
+    }
+    return CH_OK;
+}
+
 // The CertificateVerify algorithms a TRUST=webpki build accepts, one per
 // leaf key family the walk admits: rsa_pss_rsae_sha256,
 // ecdsa_secp256r1_sha256 and ecdsa_secp384r1_sha384. The ClientHello

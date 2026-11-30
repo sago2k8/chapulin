@@ -9,6 +9,7 @@
 #include "ch_assert.h"
 #include "cpu.h"
 #include "ct.h"
+#include "handshake_flight.h"
 #include "handshake_message.h"
 #include "handshake_parser.h"
 #include "handshake_record.h"
@@ -312,6 +313,55 @@ static int webpki_server_key(handshake_state *h, const uint8_t *list, size_t lis
 }
 #endif
 
+#ifdef CH_TRUST_WEBPKI
+// One CertificateRequest, framed as hsp_parse_certificate_request
+// checks it, then hashed into the transcript. This client sends no
+// certificate, so neither the signature_algorithms nor the
+// certificate_authorities it names change what it sends. Returns
+// HSA_CERTIFICATE_REQUEST_READ with h->cert_requested set, or CH_EPROTO.
+static int read_certificate_request(handshake_state *h, const uint8_t *raw, size_t raw_len) {
+    if (h->cert_requested) {
+        h->alert = ALERT_UNEXPECTED_MESSAGE; // one request per handshake
+        return CH_EPROTO;
+    }
+    h->alert = ALERT_DECODE_ERROR;
+    int rc = hsp_parse_certificate_request(raw + 4, raw_len - 4, &h->alert);
+    if (rc != CH_OK) {
+        return rc;
+    }
+    TRANSCRIPT_UPDATE_CPU(h->t->cfg.cpu, &h->t->transcript, raw, raw_len);
+    h->cert_requested = 1;
+    return HSA_CERTIFICATE_REQUEST_READ;
+}
+
+// RFC 9846 §4.4.2: a client that was asked for a certificate and has none
+// sends a Certificate with an empty certificate_list, and no
+// CertificateVerify. hsf_complete derived the application and exporter
+// secrets over the transcript through the server Finished before this
+// call (§7.1); the client Finished it writes next takes the transcript
+// through this message (§4.4.4). Contract in handshake_flight.h.
+size_t hsa_empty_certificate(handshake_state *h, uint8_t *out, size_t hash_len,
+                             uint8_t hash[HKDF_HASH_MAX]) {
+    if (!h->cert_requested) {
+        return 0;
+    }
+    static const uint8_t empty_certificate[HSF_EMPTY_CERTIFICATE_LEN] = {
+        HS_CERTIFICATE,
+        0,
+        0,
+        4, // header, body of 4
+        0, // certificate_request_context, empty (§4.3.2)
+        0,
+        0,
+        0, // certificate_list, empty
+    };
+    memcpy(out, empty_certificate, sizeof empty_certificate);
+    TRANSCRIPT_UPDATE_CPU(h->t->cfg.cpu, &h->t->transcript, out, sizeof empty_certificate);
+    (void)hsr_transcript_hash(h, hash_len, hash);
+    return sizeof empty_certificate;
+}
+#endif
+
 int hsa_server_auth(handshake_state *h) {
     uint8_t type = 0;
     const uint8_t *raw = NULL;
@@ -321,8 +371,18 @@ int hsa_server_auth(handshake_state *h) {
         return rc;
     }
     if (type == HS_CERTIFICATE_REQUEST) {
+#ifdef CH_TRUST_WEBPKI
+        // RFC 9846 §4.3.2: a server may ask for a client certificate between
+        // EncryptedExtensions and its Certificate. This client holds none,
+        // so it answers with an empty one ahead of its Finished
+        // (hsf_complete), and the server decides; a server that requires one
+        // ends the handshake with certificate_required. A second request,
+        // and a body hsp_parse_certificate_request refuses, are refused.
+        return read_certificate_request(h, raw, raw_len);
+#else
         h->alert = ALERT_HANDSHAKE_FAILURE; // no client certificates here
         return CH_EAUTH;
+#endif
     }
     if (type != HS_CERTIFICATE) {
         h->alert = ALERT_UNEXPECTED_MESSAGE;
