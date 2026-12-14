@@ -457,7 +457,7 @@ COMPILER_TEXT = {
         "stable-2025.08-1",
         ["Bootlin stable-2025.08-1", "gcc 14.3"],
     ),
-    "ZIG_VERSION": ("0.16.0", ["Zig 0.16.0"]),
+    "ZIG_VERSION": ("0.17.1", ["Zig 0.17.1"]),
 }
 
 # Compilers the box names that no pin holds yet: the gcc packages of the
